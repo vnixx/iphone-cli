@@ -411,15 +411,30 @@ impl InputSession {
             .await;
         let mut sockets = Vec::new();
         let mut video = video;
+        let mut media_started = false;
         match audio {
-            Ok(()) => sockets.push(audio_udp),
+            Ok(()) => {
+                sockets.push(audio_udp);
+                media_started = true;
+            }
+            // iOS 17..26 expose UniversalHID without the iOS 27 media-stream
+            // auth gate; older devices reject startmediastream with 9021.
+            Err(e)
+                if format!("{e:?}").contains("9021")
+                    || format!("{e:?}").contains("iOS 27.0 or later") =>
+            {
+                video = false;
+            }
             // CoreDevice 9022 "The device microphone or camera is currently
             // in use" (a call, a recording): the phone refuses the audio
             // stream, so the video stream alone sets up the session.
-            Err(e) if format!("{e:?}").contains("Integer(9022)") => video = true,
+            Err(e) if format!("{e:?}").contains("Integer(9022)") => {
+                video = true;
+                media_started = true;
+            }
             Err(e) => return Err(anyhow!("start audio stream: {e:?}")),
         }
-        if video {
+        if media_started && video {
             sockets.push(media::start_video(&mut media, adapter, 1, session_id).await?);
         }
 
